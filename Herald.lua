@@ -405,7 +405,8 @@ end
 
 local function WhisperTarget(spellName, targetName, targetGUID, sourceName, entry)
     if not targetName or targetName == UnitName("player") then return end
-    if not targetGUID or strsub(targetGUID, 1, 6) ~= "Player" then return end
+    -- 3.3.5 GUIDs are hex ("0x06..."); creatures, pets and vehicles all start 0xF
+    if not targetGUID or strupper(strsub(targetGUID, 1, 3)) == "0XF" then return end
     if targetName == sourceName then return end -- buffed themselves, nothing to report
     if not SameFaction(targetGUID) then return end
 
