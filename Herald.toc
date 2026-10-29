@@ -2,7 +2,7 @@
 ## Title: Herald
 ## Notes: Announces your group's major cooldowns in your chat frame and whispers the players they land on.
 ## Author: Petar Petrov
-## Version: 1.0.1
+## Version: 1.0.2
 ## OptionalDeps: ElvUI
 ## SavedVariables: HeraldDB
 ## X-Category: Combat

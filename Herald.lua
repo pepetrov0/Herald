@@ -369,7 +369,7 @@ local function Output(msg)
     if not channel then return false end
 
     if channel == "SELF" then
-        DEFAULT_CHAT_FRAME:AddMessage(msg)
+        DEFAULT_CHAT_FRAME:AddMessage(TAG .. " " .. msg)
     else
         SendChatMessage(msg, channel)
     end
