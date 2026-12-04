@@ -296,7 +296,7 @@ local function SeedSpells()
     end
 end
 
--- spell names as the client localises them; also lets rank casts match
+-- localised name -> class -> spellID, for rank casts; classes share some names
 local nameIndex = {}
 
 local function RebuildIndex()
@@ -305,7 +305,8 @@ local function RebuildIndex()
         local name = GetSpellInfo(id) or e.name
         if name then
             e.name = name
-            nameIndex[name] = id
+            nameIndex[name] = nameIndex[name] or {}
+            nameIndex[name][H.SPELL_CLASS[id]] = id
         end
     end
 end
@@ -428,12 +429,17 @@ end
 local lastSpell = {} -- [spellID .. "|" .. destGUID] = GetTime()
 
 local function OnCombatLog(_, subevent, srcGUID, _, _, destGUID, destName, _, spellID, spellName)
-    if subevent ~= "SPELL_CAST_SUCCESS" then return end
+    if subevent ~= "SPELL_CAST_SUCCESS" or not HeraldDB.enabled then return end
 
     local entry = HeraldDB.spells[spellID]
     if not entry and spellName then
-        local id = nameIndex[spellName]
-        entry = id and HeraldDB.spells[id]
+        local byClass = nameIndex[spellName]
+        -- creature GUIDs start 0xF and have no player class
+        if byClass and srcGUID and strupper(strsub(srcGUID, 1, 3)) ~= "0XF" then
+            local _, class = GetPlayerInfoByGUID(srcGUID)
+            local id = class and byClass[class]
+            entry = id and HeraldDB.spells[id]
+        end
     end
     if not entry or not entry.enabled then return end
 
