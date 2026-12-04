@@ -449,10 +449,7 @@ local function CreateSettings()
     -- reset -------------------------------------------------------------
     local reset = NewButton(s, "Reset defaults", 110, 22)
     reset:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", 22, 20)
-    reset:SetScript("OnClick", function()
-        H.Reset()
-        Refresh()
-    end)
+    reset:SetScript("OnClick", function() H.Reset() end) -- Reset refreshes the UI
 
     Tip(reset, "Reset defaults",
         "Restore every setting and the spell list to their defaults.")

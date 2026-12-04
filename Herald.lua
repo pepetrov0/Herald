@@ -305,7 +305,7 @@ local function RebuildIndex()
         local name = GetSpellInfo(id) or e.name
         if name then
             e.name = name
-            nameIndex[lower(name)] = id
+            nameIndex[name] = id
         end
     end
 end
@@ -427,16 +427,12 @@ end
 ---------------------------------------------------------------------------
 local lastSpell = {} -- [spellID .. "|" .. destGUID] = GetTime()
 
-local function OnCombatLog(...)
-    if select(2, ...) ~= "SPELL_CAST_SUCCESS" then return end
-
-    local srcGUID = select(3, ...)
-    local destGUID, destName = select(6, ...), select(7, ...)
-    local spellID, spellName = select(9, ...), select(10, ...)
+local function OnCombatLog(_, subevent, srcGUID, _, _, destGUID, destName, _, spellID, spellName)
+    if subevent ~= "SPELL_CAST_SUCCESS" then return end
 
     local entry = HeraldDB.spells[spellID]
     if not entry and spellName then
-        local id = nameIndex[lower(spellName)]
+        local id = nameIndex[spellName]
         entry = id and HeraldDB.spells[id]
     end
     if not entry or not entry.enabled then return end
