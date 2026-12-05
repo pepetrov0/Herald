@@ -1,39 +1,32 @@
--- Herald UI: a spellbook-style grid (main window) and a separate settings
--- dialog. Built lazily so ElvUI and the spell data are ready first.
+-- Herald UI: one window dressed as the spellbook, with a side tab per class and
+-- one for the settings. Built lazily so ElvUI and the spell data are ready first.
 
 local addonName, H = ...
 
-local lower, format, ceil = string.lower, string.format, math.ceil
+local lower, format = string.lower, string.format
 
-local PAD = 16
-local COLS = 4
-local VROWS = 10
-local ROW_H = 46
-local CELL_H = 42
-local CELL_W = 160
-local GAP = 6
-local LIST_W = 8 + 24 + COLS * CELL_W + (COLS - 1) * GAP -- + scroll bar
-local LIST_H = VROWS * ROW_H + 8
-local FRAME_W = LIST_W + PAD * 2
-local FRAME_H = LIST_H + 72 + 50
+-- the visible art of the spellbook; ElvUI's spellbook backdrop is a bit smaller
+local WIDTH, HEIGHT = 345, 436
+local DROP = ElvUI and 8 or 0 -- ...and starts 8 lower
+local TOP = 81 - DROP -- where the parchment's content starts
+local LEFT = 27
+local PER_PAGE, COL_W, ROW_H = 12, 157, 51 -- the spellbook's two columns of six
+local ICON = 37
+local TAB_TOP, TAB_STEP = 61, 49 -- the spellbook's side tabs
+-- they alternate between two touching columns, the second half a step lower. The
+-- default tab art is about 39 wide around its 32 icon; ElvUI's border is inside the
+-- 32, and the first column overlaps the window's by 1 as its spellbook tabs do
+local TAB_X, TAB_COL = ElvUI and -1 or 0, ElvUI and 32 or 39
 
-local CLASS_ORDER, SPELL_CLASS = H.CLASS_ORDER, H.SPELL_CLASS
-
-local CLASS_RANK = {}
-for i, class in ipairs(CLASS_ORDER) do
-    CLASS_RANK[class] = i
-end
+local CLASS_ORDER = H.CLASS_ORDER
 
 local CHANNEL_SHORT = {}
 for _, c in ipairs(H.CHANNELS) do
     CHANNEL_SHORT[c.key] = c.short or c.key
 end
 
-H.state = H.state or { search = "" }
-
-local COLOR_ON  = { 0.25, 0.85, 0.35 }
-local COLOR_OFF = { 0.25, 0.25, 0.25 }
-local COLOR_MUTED = { 1, 0.6, 0.1 } -- tracked, but its whisper is muted
+local tab -- a class token or "SETTINGS"; the player's class until a tab is clicked
+local page = 1
 
 ---------------------------------------------------------------------------
 -- Helpers
@@ -63,37 +56,76 @@ local function NewDropdown(parent, name, width)
     return dd
 end
 
-local function NewWindow(name, w, h, titleText)
+-- black, shadowless text for the bare parchment; ElvUI keeps its light text
+local function Ink(fs)
+    if ElvUI then return end
+    fs:SetTextColor(0, 0, 0)
+    fs:SetShadowColor(0, 0, 0, 0)
+end
+
+-- the spellbook's art, cut so its straight parts stretch to our size
+-- columns: file side, texture pixels from and to, file width, width on screen
+local COLUMNS = {
+    { "Left", 7, 80, 256, 73 },
+    { "Left", 80, 256, 256, WIDTH - 73 - 96 },
+    { "Right", 0, 96, 128, 96 },
+}
+-- rows: file side, texture pixels from and to, height on screen
+local STRETCH = (HEIGHT - 84 - 40) / (168 + 144)
+local ROWS = {
+    { "Top", 4, 88, 84 },
+    { "Top", 88, 256, 168 * STRETCH },
+    { "Bot", 0, 144, 144 * STRETCH },
+    { "Bot", 144, 184, 40 },
+}
+
+local function NewBook(name)
     local f = CreateFrame("Frame", name, UIParent)
-    f:SetWidth(w)
-    f:SetHeight(h)
-    f:SetBackdrop({
-        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-        tile = true, tileSize = 32, edgeSize = 32,
-        insets = { left = 11, right = 12, top = 12, bottom = 11 },
-    })
-    f:SetMovable(true)
+    f:SetWidth(ElvUI and 341 or WIDTH)
+    f:SetHeight(ElvUI and 424 or HEIGHT)
+    f.art = {}
+    local y = 0
+    for _, r in ipairs(ROWS) do
+        local x = 0
+        for _, c in ipairs(COLUMNS) do
+            local t = f:CreateTexture(nil, "BORDER")
+            t:SetTexture("Interface\\Spellbook\\UI-SpellbookPanel-" .. r[1] .. c[1])
+            t:SetTexCoord(c[2] / c[4], c[3] / c[4], r[2] / 256, r[3] / 256)
+            t:SetWidth(c[5])
+            t:SetHeight(r[4])
+            t:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+            f.art[#f.art + 1] = t
+            x = x + c[5]
+        end
+        y = y + r[4]
+    end
+    local portrait = f:CreateTexture(name .. "Portrait", "BACKGROUND") -- shows through the ring
+    SetPortraitToTexture(name .. "Portrait", "Interface\\Icons\\INV_Misc_Book_09")
+    portrait:SetWidth(58)
+    portrait:SetHeight(58)
+    portrait:SetPoint("TOPLEFT", f, "TOPLEFT", 3, -4)
+    f.art[#f.art + 1] = portrait
+
     f:EnableMouse(true)
-    f:SetClampedToScreen(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    f:SetToplevel(true)
     f:Hide()
-    tinsert(UISpecialFrames, name)
 
-    f.header = f:CreateTexture(nil, "ARTWORK")
-    f.header:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
-    f.header:SetWidth(256)
-    f.header:SetHeight(64)
-    f.header:SetPoint("TOP", f, "TOP", 0, 12)
+    -- docked and pushed like the game's own panels; the extra width is the side tabs.
+    -- ElvUI's panels start 8 lower than the spellbook's art
+    f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 23, -108 - DROP) -- until the panel manager places it
+    UIPanelWindows[name] = { area = "left", pushable = 5, whileDead = 1,
+        width = f:GetWidth() + TAB_COL + 32, xoffset = ElvUI and 11 or 7, yoffset = -4 - DROP }
+    tinsert(UISpecialFrames, name) -- Escape also closes one opened in combat
 
+    -- centred in the art's title bar, right of the ring
+    local shift = ElvUI and 0 or 20
     f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.title:SetPoint("TOP", f.header, "TOP", 0, -14)
-    f.title:SetText(titleText)
+    f.title:SetPoint("TOP", f, "TOP", shift, -14)
+    f.subtitle = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.subtitle:SetPoint("TOP", f, "TOP", shift, -46)
 
     f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+    f.close:SetPoint("CENTER", f, "TOPRIGHT", ElvUI and -14 or -12, ElvUI and -14 or -20)
 
     return f
 end
@@ -109,14 +141,16 @@ local function Tip(frame, title, text)
     frame:HookScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
-local function NewCheck(parent, text, x, y, key, tip)
+local function NewCheck(parent, text, y, key, tip)
     local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
     c:SetWidth(24)
     c:SetHeight(24)
-    c:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    c:SetPoint("TOPLEFT", parent, "TOPLEFT", LEFT, y)
     c.text = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     c.text:SetPoint("LEFT", c, "RIGHT", 4, 0)
     c.text:SetText(text)
+    Ink(c.text)
+    c:SetHitRectInsets(0, -200, 0, 0) -- the label is clickable too
     c:SetScript("OnClick", function(self)
         if HeraldDB then HeraldDB[key] = self:GetChecked() and true or false end
     end)
@@ -126,174 +160,42 @@ local function NewCheck(parent, text, x, y, key, tip)
 end
 
 ---------------------------------------------------------------------------
--- View
+-- Class pages
 ---------------------------------------------------------------------------
-local function BuildView()
-    -- every word typed must appear in the spell name or the class name
-    local words = {}
-    for w in (H.state.search or ""):gmatch("%S+") do
-        words[#words + 1] = lower(w)
+-- the class's spells that survived loading, alphabetical so the page stays put
+local function ClassSpells(class)
+    local list = {}
+    for _, v in pairs(H.CATALOG[class]) do
+        local e = HeraldDB.spells[v[2]]
+        if e then list[#list + 1] = { id = v[2], entry = e } end
     end
-
-    local view = {}
-    for id, e in pairs(HeraldDB.spells) do
-        local class = SPELL_CLASS[id]
-        local include = true
-
-        if #words > 0 then
-            local hay = lower((e.name or "") .. " " ..
-                (class and (LOCALIZED_CLASS_NAMES_MALE[class] or "") .. " " .. class or ""))
-            for _, w in ipairs(words) do
-                if not hay:find(w, 1, true) then include = false break end
-            end
-        end
-
-        if include then
-            view[#view + 1] = { id = id, entry = e, class = class }
-        end
-    end
-
-    -- class order first, then alphabetical, so the grid stays put while
-    -- toggling spells
-    table.sort(view, function(a, b)
-        local ra = a.class and CLASS_RANK[a.class] or 99
-        local rb = b.class and CLASS_RANK[b.class] or 99
-        if ra ~= rb then return ra < rb end
+    table.sort(list, function(a, b)
         return lower(a.entry.name or "") < lower(b.entry.name or "")
     end)
-
-    -- lay the view out as display rows: a header row per class, then its
-    -- spells COLS to a row
-    local rows, current = {}, nil
-    for _, d in ipairs(view) do
-        if not current or current.class ~= d.class then
-            current = { class = d.class }
-            rows[#rows + 1] = { header = d.class or "OTHER" }
-        end
-        if not current.row or #current.row.cells >= COLS then
-            current.row = { cells = {} }
-            rows[#rows + 1] = current.row
-        end
-        current.row.cells[#current.row.cells + 1] = d
-    end
-
-    H.view, H.rows = view, rows
+    return list
 end
 
 local function StyleCell(cell)
-    local d = cell.data
-    if not d then return end
-    local on = d.entry.enabled and true or false
-    local col = COLOR_OFF
-    if on then col = d.entry.noWhisper and COLOR_MUTED or COLOR_ON end
+    local e = cell.data.entry
+    local on = e.enabled and true or false
 
-    cell:SetBackdropColor(0.06, 0.06, 0.06, on and 0.9 or 0.6)
-    cell:SetBackdropBorderColor(col[1], col[2], col[3], 1)
     cell.icon:SetDesaturated(not on)
     cell.icon:SetAlpha(on and 1 or 0.55)
-
-    local c = d.class and RAID_CLASS_COLORS[d.class]
-    if not on then
-        cell.name:SetTextColor(0.55, 0.55, 0.55)
-    elseif c then
-        cell.name:SetTextColor(c.r, c.g, c.b)
-    else
+    if on then
         cell.name:SetTextColor(1, 0.82, 0)
+    else
+        cell.name:SetTextColor(0.6, 0.6, 0.6)
     end
 end
 
-local function UpdateCellText(cell)
-    local e = cell.data.entry
-    cell.sub:SetText(e.mode == "target" and "Target" or "Self")
-end
-
-local function UpdateGrid()
-    local f = H.frame
-    if not f then return end
-    local rows = H.rows or {}
-
-    FauxScrollFrame_Update(f.scroll, #rows, VROWS, ROW_H)
-    local offset = FauxScrollFrame_GetOffset(f.scroll)
-
-    for r = 1, VROWS do
-        local row = rows[offset + r]
-        local header = f.headers[r]
-
-        if row and row.header then
-            local class = row.header
-            local c = RAID_CLASS_COLORS[class]
-            header.text:SetText(LOCALIZED_CLASS_NAMES_MALE[class] or "Other")
-            if c then
-                header.text:SetTextColor(c.r, c.g, c.b)
-                header.line:SetVertexColor(c.r, c.g, c.b, 0.8)
-            else
-                header.text:SetTextColor(1, 0.82, 0)
-                header.line:SetVertexColor(1, 0.82, 0, 0.8)
-            end
-            header:Show()
-        else
-            header:Hide()
-        end
-
-        for c = 1, COLS do
-            local cell = f.cells[(r - 1) * COLS + c]
-            local d = row and row.cells and row.cells[c]
-            if d then
-                cell.data = d
-                cell.icon:SetTexture(select(3, GetSpellInfo(d.id)) or "Interface\\Icons\\INV_Misc_QuestionMark")
-                cell.name:SetText(d.entry.name or tostring(d.id))
-                UpdateCellText(cell)
-                StyleCell(cell)
-                cell:Show()
-            else
-                cell.data = nil
-                cell:Hide()
-            end
-        end
+local function UpdateCount(list)
+    local on = 0
+    for _, d in ipairs(list) do
+        if d.entry.enabled then on = on + 1 end
     end
-
-    if #rows == 0 then f.empty:Show() else f.empty:Hide() end
+    H.frame.subtitle:SetText(format("%d of %d spells tracked", on, #list))
 end
 
-local function UpdateFooter()
-    local f = H.frame
-    if not f or not HeraldDB then return end
-
-    local on, total = 0, 0
-    for _, e in pairs(HeraldDB.spells) do
-        total = total + 1
-        if e.enabled then on = on + 1 end
-    end
-    f.status:SetText(format("%d of %d spells tracked", on, total))
-end
-
-local function RefreshSettings()
-    local s = H.settings
-    local db = HeraldDB
-    if not s or not s:IsShown() or not db then return end
-
-    s.enabled:SetChecked(db.enabled)
-    s.whisper:SetChecked(db.whisper)
-    s.grouped:SetChecked(db.onlyGrouped)
-    s.watchGroup:SetChecked(db.watchGroup)
-    s.groupWhisper:SetChecked(db.groupWhisper)
-    UIDropDownMenu_SetText(s.channel, CHANNEL_SHORT[db.channel] or db.channel)
-end
-
-local function Refresh()
-    local f = H.frame
-    if f and f:IsShown() and HeraldDB then
-        BuildView()
-        UpdateGrid()
-        UpdateFooter()
-    end
-    RefreshSettings()
-end
-H.Refresh = Refresh
-
----------------------------------------------------------------------------
--- Grid cell
----------------------------------------------------------------------------
 local function CellTooltip(self)
     local d = self.data
     if not d then return end
@@ -305,19 +207,33 @@ local function CellTooltip(self)
         GameTooltip:SetText(d.entry.name or "?", 1, 1, 1)
     end
 
+    local e, db = d.entry, HeraldDB
+    local function Row(label, value, r, g, b)
+        GameTooltip:AddDoubleLine(label, value, 0.8, 0.8, 0.8, r or 1, g or 1, b or 1)
+    end
+
     GameTooltip:AddLine(" ")
-    if d.entry.enabled then
-        GameTooltip:AddLine("Tracked", 0.25, 0.85, 0.35)
+    if e.enabled then
+        Row("Herald", "Tracked", 0.25, 0.85, 0.35)
     else
-        GameTooltip:AddLine("Not tracked", 0.6, 0.6, 0.6)
+        Row("Herald", "Not tracked", 0.6, 0.6, 0.6)
     end
-    if d.entry.mode ~= "target" then
-        GameTooltip:AddLine("Announced only.", 0.8, 0.8, 0.8, true)
-    elseif d.entry.noWhisper then
-        GameTooltip:AddLine("Announced only: whispers to the target are muted.", 0.8, 0.8, 0.8, true)
-    else
-        GameTooltip:AddLine("Announced; the player it lands on is whispered.", 0.8, 0.8, 0.8, true)
+    Row("Type", e.mode == "target" and "Cast on a player" or "Self")
+    Row("Announced to", CHANNEL_SHORT[db.channel] or db.channel)
+    if e.mode == "target" then
+        -- your casts and your group's have separate whisper settings
+        local function Whisper(on)
+            if e.noWhisper then return "Muted", 1, 0.6, 0.1 end
+            if on then return "On" end
+            return "Off in settings", 0.6, 0.6, 0.6
+        end
+        Row("Whisper (your casts)", Whisper(db.whisper))
+        Row("Whisper (group casts)", Whisper(db.watchGroup and db.groupWhisper))
     end
+    if not db.enabled then
+        GameTooltip:AddLine("Herald is disabled in settings.", 1, 0.3, 0.3)
+    end
+    GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Click to toggle.", 0.5, 0.7, 1)
     if d.entry.mode == "target" then
         GameTooltip:AddLine("Ctrl-click to " .. (d.entry.noWhisper and "unmute" or "mute") .. " the whisper.", 0.5, 0.7, 1)
@@ -325,52 +241,43 @@ local function CellTooltip(self)
     GameTooltip:Show()
 end
 
--- One physical screen pixel in UI units, and a helper to land on whole
--- pixels. A 1-unit border on a fractional UI scale otherwise vanishes on
--- some columns.
-local function Pixel()
-    local h = tonumber((GetCVar("gxResolution") or ""):match("x(%d+)")) or 768
-    return 768 / h / UIParent:GetEffectiveScale()
-end
+local function NewCell(parent, i)
+    local cell = CreateFrame("Button", nil, parent)
+    cell:SetWidth(ICON)
+    cell:SetHeight(ICON)
+    cell:SetHitRectInsets(0, ICON - COL_W + 8, 0, 0) -- the name is clickable too
+    local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+    cell:SetPoint("TOPLEFT", parent, "TOPLEFT", LEFT + col * COL_W, -row * ROW_H)
 
-local function NewCell(list, i)
-    local px = Pixel()
-    local function snap(v) return math.floor(v / px + 0.5) * px end
-
-    local cell = CreateFrame("Button", nil, list)
-    cell:SetWidth(snap(CELL_W))
-    cell:SetHeight(snap(CELL_H))
-    cell:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        edgeSize = px,
-    })
-
-    local icon = cell:CreateTexture(nil, "ARTWORK")
-    icon:SetWidth(CELL_H - 8)
-    icon:SetHeight(CELL_H - 8)
-    icon:SetPoint("LEFT", 4, 0)
-    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    local icon = cell:CreateTexture(nil, "BORDER")
+    icon:SetAllPoints()
     cell.icon = icon
 
+    if not ElvUI then -- the spellbook's slot behind the icon and border around it
+        local slot = cell:CreateTexture(nil, "BACKGROUND")
+        slot:SetTexture("Interface\\Spellbook\\UI-Spellbook-SpellBackground")
+        slot:SetWidth(64)
+        slot:SetHeight(64)
+        slot:SetPoint("TOPLEFT", cell, "TOPLEFT", -3, 3)
+        local border = cell:CreateTexture(nil, "ARTWORK")
+        border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+        border:SetWidth(64)
+        border:SetHeight(64)
+        border:SetPoint("CENTER", cell, "CENTER", 0, 0)
+    end
+
     local name = cell:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    name:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -2)
-    name:SetPoint("RIGHT", cell, "RIGHT", -4, 0)
-    name:SetHeight(14) -- one line; the tooltip carries the full name
+    name:SetPoint("LEFT", cell, "RIGHT", 5, 0)
+    name:SetWidth(103) -- long names wrap, as in the spellbook
     name:SetJustifyH("LEFT")
     cell.name = name
 
-    local sub = cell:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    sub:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 8, 2)
-    sub:SetPoint("RIGHT", cell, "RIGHT", -4, 0)
-    sub:SetHeight(12)
-    sub:SetJustifyH("LEFT")
-    cell.sub = sub
-
     local hl = cell:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
-    hl:SetTexture("Interface\\Buttons\\WHITE8X8")
-    hl:SetVertexColor(1, 1, 1, 0.12)
+    hl:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+    hl:SetBlendMode("ADD")
+    cell.hl = hl
+    Skin("slot", cell)
 
     cell:SetScript("OnClick", function(self)
         local d = self.data
@@ -381,50 +288,39 @@ local function NewCell(list, i)
         else
             d.entry.enabled = not d.entry.enabled
         end
-        UpdateCellText(self)
         StyleCell(self)
-        UpdateFooter()
+        UpdateCount(ClassSpells(tab))
         CellTooltip(self)
     end)
     cell:SetScript("OnEnter", CellTooltip)
     cell:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
-    cell:SetPoint("TOPLEFT", list, "TOPLEFT", snap(4 + col * (CELL_W + GAP)), -snap(4 + row * ROW_H))
     return cell
 end
 
 ---------------------------------------------------------------------------
--- Settings dialog
+-- Settings page
 ---------------------------------------------------------------------------
-local function CreateSettings()
-    if H.settings then return end
-
-    local s = NewWindow("HeraldSettings", 340, 270, "Herald Settings")
-    s:SetFrameStrata("DIALOG")
-    s:SetPoint("TOPLEFT", H.frame, "TOPRIGHT", -4, 0)
-    s:RegisterForDrag() -- docked to the main window
-    s:SetScript("OnShow", RefreshSettings)
-    H.settings = s
-
-    s.enabled      = NewCheck(s, "Enabled",               22, -44,  "enabled",
+local function BuildSettings(s)
+    s.enabled      = NewCheck(s, "Enabled",                      0, "enabled",
         "Master switch. When off, Herald announces and whispers nothing.")
-    s.whisper      = NewCheck(s, "Whisper the target",    22, -72,  "whisper",
+    s.whisper      = NewCheck(s, "Whisper the target",         -28, "whisper",
         "Whisper the player a targeted cooldown lands on (Innervate, Hand of Protection, ...) when you cast it.")
-    s.watchGroup   = NewCheck(s, "Watch group casts",     22, -100, "watchGroup",
+    s.watchGroup   = NewCheck(s, "Watch group casts",          -56, "watchGroup",
         "Also announce cooldowns cast by your party and raid members, not just yours.")
-    s.groupWhisper = NewCheck(s, "Whisper their targets", 22, -128, "groupWhisper",
+    s.groupWhisper = NewCheck(s, "Whisper their targets",      -84, "groupWhisper",
         "Whisper the target of a group member's cooldown, telling them who cast it.")
-    s.grouped      = NewCheck(s, "Groups only (auto channel)", 22, -156, "onlyGrouped",
+    s.grouped      = NewCheck(s, "Groups only (auto channel)", -112, "onlyGrouped",
         "Only for the Auto channel: stay quiet while you are not in a party or raid.")
 
     -- channel -----------------------------------------------------------
     local clabel = s:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    clabel:SetPoint("TOPLEFT", s, "TOPLEFT", 24, -194)
+    clabel:SetPoint("TOPLEFT", s, "TOPLEFT", LEFT + 2, -160)
     clabel:SetText("Announce to:")
+    Ink(clabel)
 
     local chan = NewDropdown(s, "HeraldChannelDropdown", 120)
-    chan:SetPoint("TOPLEFT", s, "TOPLEFT", 120, -188)
+    chan:SetPoint("TOPLEFT", s, "TOPLEFT", LEFT + 96, -154)
     UIDropDownMenu_Initialize(chan, function(self, level)
         for _, c in ipairs(H.CHANNELS) do
             local info = UIDropDownMenu_CreateInfo()
@@ -447,151 +343,180 @@ local function CreateSettings()
     Tip(_G["HeraldChannelDropdownButton"], tipTitle, tipText)
 
     -- reset -------------------------------------------------------------
-    local reset = NewButton(s, "Reset defaults", 110, 22)
-    reset:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", 22, 20)
+    local reset = NewButton(s, "Reset defaults", 120, 22)
+    reset:SetPoint("TOPLEFT", s, "TOPLEFT", LEFT, -204)
     reset:SetScript("OnClick", function() H.Reset() end) -- Reset refreshes the UI
 
     Tip(reset, "Reset defaults",
         "Restore every setting and the spell list to their defaults.")
-
-    Skin("window", s, s.close)
 end
 
-local function ToggleSettings()
-    if not HeraldDB then return end
-    CreateSettings()
-    if H.settings:IsShown() then H.settings:Hide() else H.settings:Show() end
-end
-H.ToggleSettings = ToggleSettings
-
----------------------------------------------------------------------------
--- Main window
----------------------------------------------------------------------------
-local function CreateUI()
-    if H.frame then return end
+local function RefreshSettings(s)
     local db = HeraldDB
+    s.enabled:SetChecked(db.enabled)
+    s.whisper:SetChecked(db.whisper)
+    s.grouped:SetChecked(db.onlyGrouped)
+    s.watchGroup:SetChecked(db.watchGroup)
+    s.groupWhisper:SetChecked(db.groupWhisper)
+    UIDropDownMenu_SetText(s.channel, CHANNEL_SHORT[db.channel] or db.channel)
+end
 
-    local f = NewWindow("HeraldFrame", FRAME_W, FRAME_H, "Herald")
-    f:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local p, _, rp, x, y = self:GetPoint()
-        if HeraldDB then HeraldDB.pos = { p, rp, x, y } end
-    end)
-    f:SetScript("OnShow", function() Refresh() end)
-    f:SetScript("OnHide", function() GameTooltip:Hide() end)
-    H.frame = f
+---------------------------------------------------------------------------
+-- Window and tabs
+---------------------------------------------------------------------------
+local function TabTitle(key)
+    return key == "SETTINGS" and "Settings" or LOCALIZED_CLASS_NAMES_MALE[key] or key
+end
 
-    if db and db.pos then
-        -- older versions saved "UIParent" where the relative point belongs
-        local p, rp = db.pos[1], db.pos[2]
-        if rp == "UIParent" then rp = p end
-        f:SetPoint(p, UIParent, rp, db.pos[3], db.pos[4])
-    else
-        f:SetPoint("CENTER")
+local function Refresh()
+    local f = H.frame
+    if not f or not f:IsShown() or not HeraldDB then return end
+
+    for key, button in pairs(f.tabs) do button:SetChecked(key == tab) end
+    f.title:SetText("Herald - " .. TabTitle(tab))
+
+    if tab == "SETTINGS" then
+        f.spells:Hide()
+        f.settings:Show()
+        f.subtitle:SetText("")
+        RefreshSettings(f.settings)
+        return
     end
 
-    -- search ------------------------------------------------------------
-    local search = CreateFrame("EditBox", "HeraldSearch", f, "InputBoxTemplate")
-    search:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 8, -42)
-    search:SetPoint("RIGHT", f, "RIGHT", -PAD - 110, 0)
-    search:SetHeight(20)
-    search:SetAutoFocus(false)
-    search:SetMaxLetters(40)
-    Skin("edit", search)
-    f.search = search
+    f.settings:Hide()
+    f.spells:Show()
+    local list = ClassSpells(tab)
+    local pages = math.max(1, math.ceil(#list / PER_PAGE))
+    page = math.min(page, pages)
+    f.pageText:SetText(format("Page %d of %d", page, pages))
+    if page > 1 then f.prev:Enable() else f.prev:Disable() end
+    if page < pages then f.next:Enable() else f.next:Disable() end
+    for i = 1, PER_PAGE do
+        local d = list[(page - 1) * PER_PAGE + i]
+        if d then
+            local cell = f.cells[i] or NewCell(f.spells, i)
+            f.cells[i] = cell
+            cell.data = d
+            cell.icon:SetTexture(select(3, GetSpellInfo(d.id)) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            cell.name:SetText(d.entry.name or tostring(d.id))
+            StyleCell(cell)
+            cell:Show()
+        elseif f.cells[i] then
+            f.cells[i].data = nil
+            f.cells[i]:Hide()
+        end
+    end
+    UpdateCount(list)
+end
+H.Refresh = Refresh
 
-    local hint = search:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-    hint:SetPoint("LEFT", search, "LEFT", 4, 0)
-    hint:SetText("Search by spell or class...")
+-- a spellbook-style icon tab on the window's right edge
+local function SideTab(f, key, i)
+    local b = CreateFrame("CheckButton", nil, f)
+    b:SetWidth(32)
+    b:SetHeight(32)
+    local col = (i - 1) % 2
+    b:SetPoint("TOPLEFT", f, "TOPRIGHT", TAB_X + col * TAB_COL, DROP - TAB_TOP - (i - 1) * TAB_STEP / 2)
+    if col == 1 then
+        -- fills the first column's gap level with this tab. A texture of the window,
+        -- not a frame: a frame can end up drawn over the tabs
+        local plate = f:CreateTexture(nil, "BACKGROUND")
+        plate:SetPoint("TOPLEFT", f, "TOPRIGHT", TAB_X, DROP - TAB_TOP - (i - 1) * TAB_STEP / 2)
+        plate:SetWidth(TAB_COL)
+        plate:SetHeight(32)
+        plate:SetTexture(0.1, 0.08, 0.05, 1)
+        Skin("plate", plate)
+    end
 
-    search:SetScript("OnTextChanged", function(self)
-        local text = self:GetText()
-        if text == "" then hint:Show() else hint:Hide() end
-        if text == (H.state.search or "") then return end
-        H.state.search = text
-        local bar = _G["HeraldGridScrollScrollBar"]
-        if bar then bar:SetValue(0) end
+    b.back = b:CreateTexture(nil, "BACKGROUND")
+    b.back:SetTexture("Interface\\SpellBook\\SpellBook-SkillLineTab")
+    b.back:SetWidth(64)
+    b.back:SetHeight(64)
+    b.back:SetPoint("TOPLEFT", b, "TOPLEFT", -3, 11)
+
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    if key == "SETTINGS" then
+        b.icon:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
+        b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    else
+        local c = CLASS_ICON_TCOORDS[key]
+        b.icon:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+        b.icon:SetTexCoord(c[1] + 0.02, c[2] - 0.02, c[3] + 0.02, c[4] - 0.02) -- trim the round rim
+    end
+
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetCheckedTexture("Interface\\Buttons\\CheckButtonHilight")
+    b:GetCheckedTexture():SetBlendMode("ADD")
+    b:SetScript("OnClick", function()
+        PlaySound("igCharacterInfoTab")
+        CloseDropDownMenus()
+        GameTooltip:Hide()
+        tab, page = key, 1
+        Refresh() -- also puts the tick back on a tab clicked twice
+    end)
+    Skin("tab", b)
+    Tip(b, TabTitle(key), key == "SETTINGS" and "Channel, whispers and group watching." or "This class's cooldowns.")
+    return b
+end
+
+-- the spellbook's page arrows
+local function PageButton(f, kind, x, step)
+    local b = CreateFrame("Button", nil, f.spells)
+    b:SetWidth(32)
+    b:SetHeight(32)
+    b:SetPoint("CENTER", f, "TOPLEFT", x, DROP - 403)
+    local path = "Interface\\Buttons\\UI-SpellbookIcon-" .. kind .. "Page-"
+    b:SetNormalTexture(path .. "Up")
+    b:SetPushedTexture(path .. "Down")
+    b:SetDisabledTexture(path .. "Disabled")
+    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    b:SetScript("OnClick", function()
+        PlaySound("igAbiliityPageTurn") -- sic: the game's own sound name
+        GameTooltip:Hide()
+        page = page + step
         Refresh()
     end)
-    search:SetScript("OnEscapePressed", function(self)
-        if self:GetText() ~= "" then self:SetText("") end
-        self:ClearFocus()
-    end)
-    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    Skin("page", b)
+    return b
+end
 
-    local settingsBtn = NewButton(f, "Settings", 90, 22)
-    settingsBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD - 4, -41)
-    settingsBtn:SetScript("OnClick", ToggleSettings)
+local function NewPage(f)
+    local p = CreateFrame("Frame", nil, f)
+    p:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -TOP)
+    p:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+    p:Hide()
+    return p
+end
 
-    -- spell grid --------------------------------------------------------
-    local list = CreateFrame("Frame", nil, f)
-    list:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -72)
-    list:SetWidth(LIST_W)
-    list:SetHeight(LIST_H)
-    list:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = false, edgeSize = 12,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    list:SetBackdropColor(0, 0, 0, 0.55)
-    list:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
-    f.list = list
-    Skin("panel", list)
+local function CreateUI()
+    if H.frame then return end
+    local f = NewBook("HeraldFrame")
+    f:SetScript("OnShow", function() Refresh() end)
+    f:SetScript("OnHide", function() GameTooltip:Hide(); CloseDropDownMenus() end)
+    H.frame = f
 
-    local scroll = CreateFrame("ScrollFrame", "HeraldGridScroll", list, "FauxScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -4)
-    scroll:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", -24, 4)
-    scroll:SetScript("OnVerticalScroll", function(self, offset)
-        FauxScrollFrame_OnVerticalScroll(self, offset, ROW_H, UpdateGrid)
-    end)
-    f.scroll = scroll
-    Skin("scroll", _G["HeraldGridScrollScrollBar"])
-
-    list:EnableMouseWheel(true)
-    list:SetScript("OnMouseWheel", function(_, delta)
-        local bar = _G["HeraldGridScrollScrollBar"]
-        if bar then bar:SetValue(bar:GetValue() - delta * ROW_H * 2) end
-    end)
-
+    f.spells = NewPage(f)
     f.cells = {}
-    for i = 1, VROWS * COLS do
-        f.cells[i] = NewCell(list, i)
+    f.prev = PageButton(f, "Prev", 43, -1)
+    f.next = PageButton(f, "Next", 307, 1)
+    f.pageText = f.spells:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.pageText:SetPoint("CENTER", f, "TOPLEFT", 175, DROP - 403)
+    Ink(f.pageText)
+
+    f.settings = NewPage(f)
+    BuildSettings(f.settings)
+
+    f.tabs = {}
+    for i, class in ipairs(CLASS_ORDER) do
+        f.tabs[class] = SideTab(f, class, i)
     end
+    f.tabs.SETTINGS = SideTab(f, "SETTINGS", #CLASS_ORDER + 1)
 
-    f.headers = {}
-    local px = Pixel()
-    for r = 1, VROWS do
-        local h = CreateFrame("Frame", nil, list)
-        h:SetWidth(COLS * CELL_W + (COLS - 1) * GAP)
-        h:SetHeight(CELL_H)
-        h:SetPoint("TOPLEFT", list, "TOPLEFT", 4, -4 - (r - 1) * ROW_H)
-
-        h.text = h:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        h.text:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT", 2, 8)
-
-        h.line = h:CreateTexture(nil, "ARTWORK")
-        h.line:SetTexture("Interface\\Buttons\\WHITE8X8")
-        h.line:SetHeight(px)
-        h.line:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT", 0, 4)
-        h.line:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", 0, 4)
-
-        f.headers[r] = h
+    if not tab then
+        local _, class = UnitClass("player")
+        tab = H.CATALOG[class] and class or CLASS_ORDER[1]
     end
-
-    f.empty = list:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-    f.empty:SetPoint("CENTER")
-    f.empty:SetText("No spells match your search.")
-    f.empty:Hide()
-
-    -- footer ------------------------------------------------------------
-    local status = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    status:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD + 4, 20)
-    f.status = status
-
-    local tip = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    tip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD - 4, 20)
-    tip:SetText("Click: toggle  |  Ctrl-click: mute whisper")
 
     Skin("window", f, f.close)
 end
@@ -611,10 +536,12 @@ local function Toggle()
             return
         end
     end
-    if H.frame:IsShown() then
-        H.frame:Hide()
+    -- the panel manager moves other panels, which addon code may not do in combat
+    local f, combat = H.frame, InCombatLockdown()
+    if f:IsShown() then
+        if combat then f:Hide() else HideUIPanel(f) end
     else
-        H.frame:Show()
+        if combat then f:Show() else ShowUIPanel(f) end
     end
 end
 H.Toggle = Toggle

@@ -53,7 +53,7 @@ Spells are matched by spell ID first and by name as a fallback, so rank casts an
 - **"(from Name)" whispers** — targets of group casts can be told who cast it
 - **Channel of your choice** — self (your chat frame, the default), auto (raid → party → say), raid, party, instance group, say, yell, guild, or off
 - **Group-aware** — auto mode stays quiet while solo unless you tell it otherwise
-- **Per-spell toggles** — the options window lists every spell with a search bar (spell or class name)
+- **Per-spell toggles** — a spellbook-style window with one tab per class
 - **Cross-faction safe** — never tries to whisper the opposite faction
 - **ElvUI skin** — optional, applied automatically when ElvUI is loaded
 - **Persistent settings** — `HeraldDB` SavedVariables
@@ -99,14 +99,10 @@ The defaults are sensible: enabled, **self** channel (private lines), target whi
 
 ### Options window
 
-`/herald` opens a movable panel with:
+`/herald` opens a window in the style of the spellbook, docked on the left like the game's own panels, with two staggered columns of icon tabs on its right edge:
 
-- **Enabled**, **Whisper the target**, **Groups only (auto)**, **Watch group casts**, and **Whisper their targets** checkboxes
-- a **Channel** dropdown
-- the full spell list, colour-coded by class, with a click-to-toggle grid and a search bar (spell or class name)
-- **Reset defaults**
-
-The window position is remembered between sessions.
+- **one tab per class** (it opens on yours), twelve spells to a page: click a spell to track or untrack it, Ctrl-click to mute its whisper
+- **a Settings tab**: the **Enabled**, **Whisper the target**, **Watch group casts**, **Whisper their targets** and **Groups only (auto channel)** checkboxes, the **Announce to** dropdown and **Reset defaults**
 
 ## Notes
 

@@ -218,7 +218,7 @@ local CLASS_ORDER = { "DEATHKNIGHT", "DRUID", "HUNTER", "MAGE", "PALADIN",
 
 H.CATALOG, H.CLASS_ORDER = CATALOG, CLASS_ORDER
 
--- reverse lookup, used by the options window to colour rows by class
+-- reverse lookup: spellID -> class
 H.SPELL_CLASS = {}
 for class, spells in pairs(CATALOG) do
     for _, v in pairs(spells) do
@@ -411,7 +411,7 @@ local function WhisperTarget(spellName, targetName, targetGUID, sourceName, entr
     if targetName == sourceName then return end -- buffed themselves, nothing to report
     if not SameFaction(targetGUID) then return end
 
-    -- spells muted with ctrl-click in the spell grid are announced only
+    -- spells muted with ctrl-click in the options window are announced only
     if entry and entry.noWhisper then return end
 
     if sourceName == UnitName("player") then
