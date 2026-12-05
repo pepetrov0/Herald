@@ -27,6 +27,7 @@ end
 
 local tab -- a class token or "SETTINGS"; the player's class until a tab is clicked
 local page = 1
+local bookTab, withBook -- the spellbook's side tab, and whether it opened the window
 
 ---------------------------------------------------------------------------
 -- Helpers
@@ -493,7 +494,11 @@ local function CreateUI()
     if H.frame then return end
     local f = NewBook("HeraldFrame")
     f:SetScript("OnShow", function() Refresh() end)
-    f:SetScript("OnHide", function() GameTooltip:Hide(); CloseDropDownMenus() end)
+    f:SetScript("OnHide", function()
+        withBook = nil
+        if bookTab then bookTab:SetChecked(nil) end
+        GameTooltip:Hide(); CloseDropDownMenus()
+    end)
     H.frame = f
 
     f.spells = NewPage(f)
@@ -545,3 +550,48 @@ local function Toggle()
     end
 end
 H.Toggle = Toggle
+
+local function Close(f)
+    if InCombatLockdown() then f:Hide() else HideUIPanel(f) end
+end
+
+-- a side tab low on the spellbook, under the skill lines; made late so ElvUI is ready
+local function BookTab()
+    local b = CreateFrame("CheckButton", nil, SpellBookFrame)
+    b:SetWidth(32)
+    b:SetHeight(32)
+    -- measured from the first skill line tab, which ElvUI moves; Sentinel's sits below
+    b:SetPoint("TOPLEFT", SpellBookSkillLineTab1, "TOPLEFT", 0, -245)
+    b.back = b:CreateTexture(nil, "BACKGROUND")
+    b.back:SetTexture("Interface\\SpellBook\\SpellBook-SkillLineTab")
+    b.back:SetWidth(64)
+    b.back:SetHeight(64)
+    b.back:SetPoint("TOPLEFT", b, "TOPLEFT", -3, 11)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.icon:SetTexture("Interface\\Icons\\Ability_Warrior_BattleShout")
+    b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetCheckedTexture("Interface\\Buttons\\CheckButtonHilight")
+    b:GetCheckedTexture():SetBlendMode("ADD")
+    b:SetScript("OnClick", function()
+        PlaySound("igCharacterInfoTab")
+        GameTooltip:Hide()
+        if SentinelSettings and SentinelSettings:IsShown() then Close(SentinelSettings) end -- one docked at a time
+        Toggle()
+        withBook = H.frame and H.frame:IsShown()
+        b:SetChecked(withBook)
+    end)
+    Skin("tab", b)
+    Tip(b, "Herald", "Cooldown announcements.")
+    return b
+end
+
+SpellBookFrame:HookScript("OnShow", function()
+    bookTab = bookTab or BookTab()
+    bookTab:SetChecked(H.frame and H.frame:IsShown())
+end)
+SpellBookFrame:HookScript("OnHide", function()
+    -- only close a window opened from the spellbook
+    if withBook then Close(H.frame) end
+end)

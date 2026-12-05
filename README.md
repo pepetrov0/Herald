@@ -99,7 +99,7 @@ The defaults are sensible: enabled, **self** channel (private lines), target whi
 
 ### Options window
 
-`/herald` opens a window in the style of the spellbook, docked on the left like the game's own panels, with two staggered columns of icon tabs on its right edge:
+`/herald`, or the shout tab low on the spellbook's right edge (the window then closes with the spellbook), opens a window in the style of the spellbook, docked on the left like the game's own panels, with two staggered columns of icon tabs on its right edge:
 
 - **one tab per class** (it opens on yours), twelve spells to a page: click a spell to track or untrack it, Ctrl-click to mute its whisper
 - **a Settings tab**: the **Enabled**, **Whisper the target**, **Watch group casts**, **Whisper their targets** and **Groups only (auto channel)** checkboxes, the **Announce to** dropdown and **Reset defaults**
