@@ -478,7 +478,7 @@ local function PageButton(f, kind, x, step)
         page = page + step
         Refresh()
     end)
-    Skin("page", b)
+    Skin("page", b, step < 0 and "left" or "right")
     return b
 end
 

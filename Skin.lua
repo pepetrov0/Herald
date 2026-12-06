@@ -27,8 +27,8 @@ function Herald.Skin(kind, a, b)
         a.icon:SetTexCoord(unpack(E.TexCoords))
         a.hl:SetTexture(1, 1, 1, 0.3) -- flat, as on ElvUI's spellbook
         a.hl:SetBlendMode("BLEND")
-    elseif kind == "page" then -- a = page arrow
-        S:HandleNextPrevButton(a, nil, nil, true)
+    elseif kind == "page" then -- a = page arrow, b = "left" or "right"
+        S:HandleNextPrevButton(a, b, nil, true)
     elseif kind == "button" then -- a = UIPanelButtonTemplate button
         S:HandleButton(a)
     elseif kind == "check" then -- a = UICheckButtonTemplate checkbox
