@@ -124,3 +124,7 @@ Herald/
 ├── UI.lua       # Options window (built lazily on first /herald)
 └── Skin.lua     # Optional ElvUI skin
 ```
+
+## License
+
+[MIT](LICENSE)
