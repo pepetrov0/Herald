@@ -113,7 +113,6 @@ local function NewBook(name)
 
     -- docked and pushed like the game's own panels; the extra width is the side tabs.
     -- ElvUI's panels start 8 lower than the spellbook's art
-    f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 23, -108 - DROP) -- until the panel manager places it
     UIPanelWindows[name] = { area = "left", pushable = 5, whileDead = 1,
         width = f:GetWidth() + TAB_COL + 32, xoffset = ElvUI and 11 or 7, yoffset = -4 - DROP }
     tinsert(UISpecialFrames, name) -- Escape also closes one opened in combat
@@ -526,6 +525,33 @@ local function CreateUI()
     Skin("window", f, f.close)
 end
 
+local function Slotted(f)
+    return GetUIPanel("left") == f or GetUIPanel("center") == f or GetUIPanel("right") == f
+end
+
+-- a plain Hide() (the only kind allowed in combat) leaves us in a panel slot, and
+-- the next ShowUIPanel would then put the window mid screen, beside its own ghost
+local function Unslot()
+    local f = H.frame
+    if f and not f:IsShown() and not InCombatLockdown() and Slotted(f) then
+        f:Show()
+        HideUIPanel(f)
+    end
+end
+
+-- the panel manager places nothing in combat, or when it finds no room beside the
+-- spellbook (narrow screens); left alone the window would cover the book
+local function Place(f)
+    if Slotted(f) and not InCombatLockdown() then return end
+    local info = UIPanelWindows.HeraldFrame
+    f:ClearAllPoints()
+    if SpellBookFrame:IsShown() then
+        f:SetPoint("TOPLEFT", SpellBookFrame, "TOPRIGHT", info.xoffset, info.yoffset)
+    else
+        f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16 + info.xoffset, -104 + info.yoffset)
+    end
+end
+
 local function Toggle()
     if not HeraldDB then
         H.Print("Herald is still loading.")
@@ -546,7 +572,13 @@ local function Toggle()
     if f:IsShown() then
         if combat then f:Hide() else HideUIPanel(f) end
     else
-        if combat then f:Show() else ShowUIPanel(f) end
+        if combat then
+            f:Show()
+        else
+            Unslot()
+            ShowUIPanel(f)
+        end
+        Place(f)
     end
 end
 H.Toggle = Toggle
@@ -590,8 +622,13 @@ end
 SpellBookFrame:HookScript("OnShow", function()
     bookTab = bookTab or BookTab()
     bookTab:SetChecked(H.frame and H.frame:IsShown())
+    if H.frame and H.frame:IsShown() then Place(H.frame) end
 end)
 SpellBookFrame:HookScript("OnHide", function()
     -- only close a window opened from the spellbook
     if withBook then Close(H.frame) end
 end)
+
+local regen = CreateFrame("Frame") -- free the slot a combat close left behind
+regen:RegisterEvent("PLAYER_REGEN_ENABLED")
+regen:SetScript("OnEvent", Unslot)
