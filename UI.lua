@@ -85,11 +85,13 @@ local function NewBook(name)
     f:SetWidth(ElvUI and 341 or WIDTH)
     f:SetHeight(ElvUI and 424 or HEIGHT)
     f.art = {}
+    -- the art stays on BACKGROUND, under every layer of the spell cells: if the
+    -- client leaves a cell on the window's frame level, only layers order them
     local y = 0
     for _, r in ipairs(ROWS) do
         local x = 0
         for _, c in ipairs(COLUMNS) do
-            local t = f:CreateTexture(nil, "BORDER")
+            local t = f:CreateTexture(nil, "BACKGROUND")
             t:SetTexture("Interface\\Spellbook\\UI-SpellbookPanel-" .. r[1] .. c[1])
             t:SetTexCoord(c[2] / c[4], c[3] / c[4], r[2] / 256, r[3] / 256)
             t:SetWidth(c[5])
@@ -249,17 +251,17 @@ local function NewCell(parent, i)
     local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
     cell:SetPoint("TOPLEFT", parent, "TOPLEFT", LEFT + col * COL_W, -row * ROW_H)
 
-    local icon = cell:CreateTexture(nil, "BORDER")
+    local icon = cell:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints()
     cell.icon = icon
 
     if not ElvUI then -- the spellbook's slot behind the icon and border around it
-        local slot = cell:CreateTexture(nil, "BACKGROUND")
+        local slot = cell:CreateTexture(nil, "BORDER")
         slot:SetTexture("Interface\\Spellbook\\UI-Spellbook-SpellBackground")
         slot:SetWidth(64)
         slot:SetHeight(64)
         slot:SetPoint("TOPLEFT", cell, "TOPLEFT", -3, 3)
-        local border = cell:CreateTexture(nil, "ARTWORK")
+        local border = cell:CreateTexture(nil, "OVERLAY")
         border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
         border:SetWidth(64)
         border:SetHeight(64)
