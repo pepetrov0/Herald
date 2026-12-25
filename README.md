@@ -57,6 +57,7 @@ Spells are matched by spell ID first and by name as a fallback, so rank casts an
 - **Cross-faction safe** — never tries to whisper the opposite faction
 - **ElvUI skin** — optional, applied automatically when ElvUI is loaded
 - **Persistent settings** — `HeraldDB` SavedVariables
+- **Import / export** — share your setup as a base64 string
 - **Zero dependencies** — no Ace, no LibStub
 
 ## Installation
@@ -102,7 +103,7 @@ The defaults are sensible: enabled, **self** channel (private lines), target whi
 `/herald`, or the shout tab low on the spellbook's right edge (the window then closes with the spellbook), opens a window in the style of the spellbook, docked on the left like the game's own panels, with two staggered columns of icon tabs on its right edge:
 
 - **one tab per class** (it opens on yours), twelve spells to a page: click a spell to track or untrack it, Ctrl-click to mute its whisper
-- **a Settings tab**: the **Enabled**, **Whisper the target**, **Watch group casts**, **Whisper their targets** and **Groups only (auto channel)** checkboxes, the **Announce to** dropdown and **Reset defaults**
+- **a Settings tab**: the **Enabled**, **Whisper the target**, **Watch group casts**, **Whisper their targets** and **Groups only (auto channel)** checkboxes, the **Announce to** dropdown, **Reset defaults**, and **Export** / **Import** dialogs to copy your settings and spell choices as a base64 string (another character or a friend pastes it in)
 
 ## Notes
 

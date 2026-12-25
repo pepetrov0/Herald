@@ -301,6 +301,36 @@ local function NewCell(parent, i)
 end
 
 ---------------------------------------------------------------------------
+-- Import and export dialogs
+---------------------------------------------------------------------------
+-- the game's own popups, so ElvUI skins them without help from us
+local function Popup(name, text, button, fill, accept)
+    local function Box(dialog) return _G[dialog:GetName() .. "WideEditBox"] end
+    StaticPopupDialogs[name] = {
+        text = text, button1 = button, button2 = accept and CANCEL or nil,
+        hasEditBox = 1, hasWideEditBox = 1, timeout = 0, whileDead = 1, hideOnEscape = 1,
+        OnShow = function(self)
+            local box = Box(self)
+            box:SetMaxLetters(0) -- an export is far longer than the default limit
+            box:SetText(fill())
+            box:HighlightText()
+            box:SetFocus()
+        end,
+        OnAccept = accept and function(self) accept(Box(self):GetText()) end,
+        EditBoxOnEnterPressed = function(self)
+            if accept then accept(self:GetText()) end
+            self:GetParent():Hide()
+        end,
+        EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+    }
+end
+
+Popup("HERALD_EXPORT", "Herald settings: press Ctrl-C to copy.", OKAY,
+    function() return H.Export() end)
+Popup("HERALD_IMPORT", "Paste a Herald export string. It replaces your settings and spell choices.", ACCEPT,
+    function() return "" end, function(text) H.Import(text) end)
+
+---------------------------------------------------------------------------
 -- Settings page
 ---------------------------------------------------------------------------
 local function BuildSettings(s)
@@ -344,13 +374,23 @@ local function BuildSettings(s)
     Tip(chan, tipTitle, tipText)
     Tip(_G["HeraldChannelDropdownButton"], tipTitle, tipText)
 
-    -- reset -------------------------------------------------------------
-    local reset = NewButton(s, "Reset defaults", 120, 22)
+    -- reset, export, import ---------------------------------------------
+    local reset = NewButton(s, "Reset defaults", 110, 22)
     reset:SetPoint("TOPLEFT", s, "TOPLEFT", LEFT, -204)
     reset:SetScript("OnClick", function() H.Reset() end) -- Reset refreshes the UI
 
     Tip(reset, "Reset defaults",
         "Restore every setting and the spell list to their defaults.")
+
+    local export = NewButton(s, "Export", 80, 22)
+    export:SetPoint("LEFT", reset, "RIGHT", 6, 0)
+    export:SetScript("OnClick", function() StaticPopup_Show("HERALD_EXPORT") end)
+    Tip(export, "Export", "Show your settings and spell choices as a string to copy.")
+
+    local import = NewButton(s, "Import", 80, 22)
+    import:SetPoint("LEFT", export, "RIGHT", 6, 0)
+    import:SetScript("OnClick", function() StaticPopup_Show("HERALD_IMPORT") end)
+    Tip(import, "Import", "Paste an exported string to replace your settings and spell choices.")
 end
 
 local function RefreshSettings(s)

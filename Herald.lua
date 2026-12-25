@@ -499,6 +499,87 @@ end
 H.FindSpell = FindSpell
 
 ---------------------------------------------------------------------------
+-- Import and export
+---------------------------------------------------------------------------
+-- base64 of "Herald1;enabled=1;...;channel=SELF;<spellID>=<0|1>[m];...;end"
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local FLAGS = { "enabled", "whisper", "watchGroup", "groupWhisper", "onlyGrouped" }
+
+local function Encode(data)
+    local out = {}
+    for i = 1, #data, 3 do
+        local a, b, c = data:byte(i, i + 2)
+        local n = a * 65536 + (b or 0) * 256 + (c or 0)
+        for j = 1, 4 do
+            local d = math.floor(n / 64 ^ (4 - j)) % 64 + 1
+            out[#out + 1] = j <= (c and 4 or b and 3 or 2) and B64:sub(d, d) or "="
+        end
+    end
+    return table.concat(out)
+end
+
+-- nil when the text is not base64
+local function Decode(text)
+    if #text % 4 ~= 0 or not text:match("^[%w+/]*=?=?$") then return nil end
+    local out, n, bits = {}, 0, 0
+    for ch in text:gmatch("[^=]") do
+        n = n * 64 + B64:find(ch, 1, true) - 1
+        bits = bits + 6
+        if bits >= 8 then
+            bits = bits - 8
+            out[#out + 1] = string.char(math.floor(n / 2 ^ bits))
+            n = n % 2 ^ bits
+        end
+    end
+    return table.concat(out)
+end
+
+function H.Export()
+    local parts = { "Herald1" }
+    for _, key in ipairs(FLAGS) do
+        parts[#parts + 1] = key .. "=" .. (HeraldDB[key] and 1 or 0)
+    end
+    parts[#parts + 1] = "channel=" .. HeraldDB.channel
+    for id, e in pairs(HeraldDB.spells) do
+        parts[#parts + 1] = id .. "=" .. (e.enabled and 1 or 0) .. (e.noWhisper and "m" or "")
+    end
+    parts[#parts + 1] = "end"
+    return Encode(table.concat(parts, ";"))
+end
+
+-- the string comes from another player: it is only ever matched, never run, and
+-- unknown keys, spells and values are ignored
+function H.Import(text)
+    local data = Decode(((text or ""):gsub("%s", "")))
+    local body = data and data:match("^Herald1(;.*;)end$") -- "end" catches a cut-off paste
+    if not body then
+        Print("Import failed: not a complete Herald export string.")
+        return false
+    end
+
+    local values = {}
+    for k, v in body:gmatch("([^;=]+)=([^;]*)") do values[k] = v end
+
+    for _, key in ipairs(FLAGS) do
+        if values[key] == "1" or values[key] == "0" then HeraldDB[key] = values[key] == "1" end
+    end
+    for _, c in ipairs(CHANNELS) do
+        if c.key == values.channel then HeraldDB.channel = c.key end
+    end
+    for id, e in pairs(HeraldDB.spells) do
+        local on, muted = (values[tostring(id)] or ""):match("^([01])(m?)$")
+        if on then
+            e.enabled = on == "1"
+            e.noWhisper = muted == "m" or nil
+        end
+    end
+
+    Print("Settings imported.")
+    if H.Refresh then H.Refresh(true) end
+    return true
+end
+
+---------------------------------------------------------------------------
 -- Slash commands
 ---------------------------------------------------------------------------
 local function SetChannel(key)
