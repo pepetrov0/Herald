@@ -410,6 +410,16 @@ local function TabTitle(key)
     return key == "SETTINGS" and "Settings" or LOCALIZED_CLASS_NAMES_MALE[key] or key
 end
 
+-- 3.3.5 can leave a frame made while the window is up beneath its parent, hidden by the art
+local function Raise(parent)
+    local level = parent:GetFrameLevel()
+    for _, child in ipairs({ parent:GetChildren() }) do
+        -- ElvUI's backdrops belong underneath
+        if child ~= parent.backdrop and child:GetFrameLevel() <= level then child:SetFrameLevel(level + 1) end
+        Raise(child)
+    end
+end
+
 local function Refresh()
     local f = H.frame
     if not f or not f:IsShown() or not HeraldDB then return end
@@ -422,6 +432,7 @@ local function Refresh()
         f.settings:Show()
         f.subtitle:SetText("")
         RefreshSettings(f.settings)
+        Raise(f)
         return
     end
 
@@ -449,6 +460,7 @@ local function Refresh()
         end
     end
     UpdateCount(list)
+    Raise(f)
 end
 H.Refresh = Refresh
 
