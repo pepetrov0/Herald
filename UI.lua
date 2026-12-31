@@ -111,6 +111,7 @@ local function NewBook(name)
 
     f:EnableMouse(true)
     f:SetToplevel(true)
+    f:HookScript("OnShow", function(self) Follow(self, SpellBookFrame) end)
     f:Hide()
 
     -- docked and pushed like the game's own panels; the extra width is the side tabs.
@@ -410,14 +411,21 @@ local function TabTitle(key)
     return key == "SETTINGS" and "Settings" or LOCALIZED_CLASS_NAMES_MALE[key] or key
 end
 
--- 3.3.5 can leave a frame made while the window is up beneath its parent, hidden by the art
-local function Raise(parent)
-    local level = parent:GetFrameLevel()
-    for _, child in ipairs({ parent:GetChildren() }) do
-        -- ElvUI's backdrops belong underneath
-        if child ~= parent.backdrop and child:GetFrameLevel() <= level then child:SetFrameLevel(level + 1) end
-        Raise(child)
+-- 3.3.5 can leave children beneath their parent: take the leader's strata and level (one up
+-- if it is the parent) and restack them all. leader == frame restacks in place.
+local function Follow(frame, leader)
+    local function Place(f, strata, level)
+        local old, children, offsets = f:GetFrameLevel(), { f:GetChildren() }, {}
+        for i, child in ipairs(children) do -- read before moving anything
+            offsets[i] = child:GetFrameLevel() - old
+            -- backdrops (ElvUI's, or marked .below) belong underneath
+            if child ~= f.backdrop and not child.below then offsets[i] = math.max(offsets[i], 1) end
+        end
+        f:SetFrameStrata(strata)
+        f:SetFrameLevel(level)
+        for i, child in ipairs(children) do Place(child, strata, math.max(level + offsets[i], 0)) end
     end
+    Place(frame, leader:GetFrameStrata(), leader:GetFrameLevel() + (frame:GetParent() == leader and 1 or 0))
 end
 
 local function Refresh()
@@ -432,7 +440,7 @@ local function Refresh()
         f.settings:Show()
         f.subtitle:SetText("")
         RefreshSettings(f.settings)
-        Raise(f)
+        Follow(f, f)
         return
     end
 
@@ -460,7 +468,7 @@ local function Refresh()
         end
     end
     UpdateCount(list)
-    Raise(f)
+    Follow(f, f)
 end
 H.Refresh = Refresh
 
